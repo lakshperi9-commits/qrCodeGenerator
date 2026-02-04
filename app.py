@@ -351,141 +351,6 @@ def render_sidebar():
             """)
 
 
-def auto_process_new_files(
-    drive_service,
-    sheets_service,
-    folder_id,
-    spreadsheet_id,
-    sheet_name,
-    file_types,
-    only_new,
-    watermark_enabled,
-    watermark_pos,
-    qr_settings
-):
-    """
-    Automatically fetch, generate QR codes, and export to sheets in one operation.
-    This is triggered when new files are added and the user clicks 'Auto Process'.
-    """
-    if not spreadsheet_id:
-        st.error("Please configure Spreadsheet ID first")
-        return
-    
-    with st.spinner("🚀 Auto-processing new files..."):
-        # Step 1: Fetch files
-        st.info("📥 Step 1/3: Fetching files from Google Drive...")
-        all_files = list_drive_files(
-            drive_service,
-            folder_id=folder_id if folder_id else None,
-            file_types=file_types
-        )
-        
-        # Filter already processed files
-        if only_new:
-            processed_ids = get_processed_file_ids(sheets_service, spreadsheet_id, sheet_name)
-            files = [f for f in all_files if f['id'] not in processed_ids]
-            
-            if not files:
-                st.success("✅ No new files to process. All files are up to date!")
-                return
-            
-            st.info(f"Found {len(files)} new file(s) to process (skipped {len(all_files) - len(files)} already processed)")
-        else:
-            files = all_files
-        
-        if not files:
-            st.warning("No files found in the folder")
-            return
-        
-        # Step 2: Generate QR codes
-        st.info(f"⚡ Step 2/3: Generating QR codes for {len(files)} file(s)...")
-        generated = []
-        watermarked_count = 0
-        
-        progress_bar = st.progress(0)
-        
-        for i, file in enumerate(files):
-            # Get the shareable link
-            link = file.get('webViewLink', '')
-            if not link:
-                link = f"https://drive.google.com/file/d/{file['id']}/view"
-            
-            # Generate QR code
-            qr_img = generate_qr_code(
-                link,
-                fill_color=qr_settings.get('fill_color', '#1a1a2e'),
-                back_color=qr_settings.get('back_color', '#ffffff'),
-                style=qr_settings.get('style', 'rounded'),
-                size=qr_settings.get('size', 10)
-            )
-            
-            qr_base64 = qr_to_base64(qr_img)
-            qr_bytes = qr_to_bytes(qr_img)
-            
-            # Watermark if enabled
-            watermarked = False
-            if watermark_enabled and 'pdf' in file.get('mimeType', '').lower():
-                try:
-                    pdf_bytes = download_file(drive_service, file['id'])
-                    if pdf_bytes:
-                        watermarked_pdf = add_watermark_to_pdf(
-                            pdf_bytes,
-                            watermark_text=f"QR: {file['name'][:20]}",
-                            qr_image_bytes=qr_bytes,
-                            position=watermark_pos,
-                            all_pages=False
-                        )
-                        update_file(drive_service, file['id'], watermarked_pdf, 'application/pdf')
-                        watermarked = True
-                        watermarked_count += 1
-                except Exception as e:
-                    pass  # Continue without watermarking
-            
-            generated.append({
-                'name': file['name'],
-                'link': link,
-                'qr_base64': qr_base64,
-                'file_id': file['id'],
-                'watermarked': watermarked
-            })
-            
-            progress_bar.progress((i + 1) / len(files))
-        
-        # Step 3: Export to Sheets
-        st.info("📤 Step 3/3: Exporting to Google Sheets...")
-        
-        timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        header = ['File Name', 'Google Drive Link', 'QR Code (Base64)', 'Generated At', 'File ID', 'Watermarked']
-        
-        rows = []
-        for qr_data in generated:
-            rows.append([
-                qr_data['name'],
-                qr_data['link'],
-                f"=IMAGE(\"data:image/png;base64,{qr_data['qr_base64']}\")",
-                timestamp,
-                qr_data['file_id'],
-                'Yes' if qr_data.get('watermarked', False) else 'No'
-            ])
-        
-        # Check if sheet has data, append or write
-        existing_data = get_processed_file_ids(sheets_service, spreadsheet_id, sheet_name)
-        
-        if existing_data:
-            result = append_to_sheet(sheets_service, spreadsheet_id, sheet_name, rows)
-        else:
-            result = write_to_sheet(sheets_service, spreadsheet_id, sheet_name, [header] + rows)
-        
-        if result:
-            success_msg = f"✅ Successfully processed {len(generated)} file(s)!"
-            if watermarked_count > 0:
-                success_msg += f" | 💧 Watermarked {watermarked_count} PDF(s)"
-            st.success(success_msg)
-            st.balloons()
-        else:
-            st.error("Failed to export to Google Sheets")
-
-
 def render_main_content():
     """Render the main content area."""
     if not st.session_state.authenticated:
@@ -620,7 +485,7 @@ def render_main_content():
     st.markdown("---")
     
     # Action buttons
-    col1, col2, col3, col4 = st.columns([1, 1, 1, 1])
+    col1, col2, col3 = st.columns([1, 1, 1])
     
     with col1:
         fetch_btn = st.button("🔍 Fetch Files", use_container_width=True)
@@ -630,24 +495,6 @@ def render_main_content():
     
     with col3:
         export_btn = st.button("📤 Export to Sheets", use_container_width=True)
-    
-    with col4:
-        auto_process_btn = st.button("🚀 Auto Process All", use_container_width=True, type="primary")
-    
-    # Auto-process: Fetch + Generate + Export in one click
-    if auto_process_btn:
-        auto_process_new_files(
-            st.session_state.drive_service,
-            st.session_state.sheets_service,
-            folder_id,
-            spreadsheet_id,
-            sheet_name,
-            selected_mime_types,
-            only_new_files,
-            enable_watermark,
-            watermark_position,
-            st.session_state.get('qr_settings', {})
-        )
     
     # Fetch files from Drive
     if fetch_btn:
