@@ -377,41 +377,81 @@ def render_main_content():
     # Main interface for authenticated users
     col1, col2 = st.columns([2, 1])
     
-    with col1:
-        st.markdown("### 📁 Google Drive Settings")
-        
-        folder_id_raw = st.text_input(
-            "Folder ID (leave empty for root)",
-            value="1qre4IApPisgp3cHxQDzWW74olZICBcZ2",
-            help="Enter the Google Drive folder ID. Find it in the folder URL after /folders/"
-        )
-        # Sanitize: strip whitespace and trailing slashes
-        folder_id = folder_id_raw.strip().rstrip('/') if folder_id_raw else ""
-        
-        file_type_choice = st.selectbox(
-            "File Types to Include",
-            options=list(FILE_TYPES.keys()),
-            index=2
-        )
-        
-        selected_mime_types = FILE_TYPES[file_type_choice]
+    # Default hardcoded values
+    DEFAULT_FOLDER_ID = "1qre4IApPisgp3cHxQDzWW74olZICBcZ2"
+    DEFAULT_SPREADSHEET_ID = "1XlkfvF2FiLcpZJkPycrZOH5ukZBaiUuiZbwC_TB5Vl8"
+    DEFAULT_SHEET_NAME = "Sheet1"
     
-    with col2:
-        st.markdown("### 📊 Google Sheets Settings")
+    # Show current configuration summary
+    st.markdown("### 📋 Configuration")
+    
+    config_col1, config_col2, config_col3 = st.columns(3)
+    with config_col1:
+        st.markdown(f"""
+        <div class="stats-card">
+            <div class="stats-label">📁 Folder ID</div>
+            <div style="font-size: 0.7rem; color: #6366f1; word-break: break-all;">{DEFAULT_FOLDER_ID[:20]}...</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with config_col2:
+        st.markdown(f"""
+        <div class="stats-card">
+            <div class="stats-label">📊 Spreadsheet ID</div>
+            <div style="font-size: 0.7rem; color: #6366f1; word-break: break-all;">{DEFAULT_SPREADSHEET_ID[:20]}...</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with config_col3:
+        st.markdown(f"""
+        <div class="stats-card">
+            <div class="stats-label">📑 Sheet Name</div>
+            <div style="font-size: 0.9rem; color: #6366f1;">{DEFAULT_SHEET_NAME}</div>
+        </div>
+        """, unsafe_allow_html=True)
+    
+    # Expandable section to update settings
+    with st.expander("✏️ Click to Update Settings (Optional)"):
+        settings_col1, settings_col2 = st.columns(2)
         
-        spreadsheet_id_raw = st.text_input(
-            "Spreadsheet ID",
-            value="1XlkfvF2FiLcpZJkPycrZOH5ukZBaiUuiZbwC_TB5Vl8",
-            help="Enter the Google Sheets ID. Find it in the URL between /d/ and /edit"
-        )
-        # Sanitize: strip whitespace and trailing slashes
-        spreadsheet_id = spreadsheet_id_raw.strip().rstrip('/')
+        with settings_col1:
+            st.markdown("**📁 Google Drive**")
+            folder_id_raw = st.text_input(
+                "Folder ID",
+                value=DEFAULT_FOLDER_ID,
+                key="folder_id_input",
+                help="Enter the Google Drive folder ID"
+            )
         
-        sheet_name = st.text_input(
-            "Sheet Name",
-            value="Sheet1",
-            help="Name of the sheet/tab to write to (check the tab name at bottom of your Google Sheet)"
-        )
+        with settings_col2:
+            st.markdown("**📊 Google Sheets**")
+            spreadsheet_id_raw = st.text_input(
+                "Spreadsheet ID",
+                value=DEFAULT_SPREADSHEET_ID,
+                key="spreadsheet_id_input",
+                help="Enter the Google Sheets ID"
+            )
+        
+        settings_col3, settings_col4 = st.columns(2)
+        
+        with settings_col3:
+            file_type_choice = st.selectbox(
+                "File Types",
+                options=list(FILE_TYPES.keys()),
+                index=2,
+                key="file_type_select"
+            )
+        
+        with settings_col4:
+            sheet_name = st.text_input(
+                "Sheet Tab Name",
+                value=DEFAULT_SHEET_NAME,
+                key="sheet_name_input",
+                help="Name of the sheet/tab"
+            )
+    
+    # Sanitize inputs
+    folder_id = folder_id_raw.strip().rstrip('/') if folder_id_raw else DEFAULT_FOLDER_ID
+    spreadsheet_id = spreadsheet_id_raw.strip().rstrip('/') if spreadsheet_id_raw else DEFAULT_SPREADSHEET_ID
+    selected_mime_types = FILE_TYPES[file_type_choice]
     
     st.markdown("---")
     
