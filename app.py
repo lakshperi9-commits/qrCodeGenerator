@@ -377,17 +377,12 @@ def render_main_content():
     # Main interface for authenticated users
     col1, col2 = st.columns([2, 1])
     
-    # Get default values from secrets (if available)
-    default_folder_id = st.secrets.get("default_settings", {}).get("folder_id", "")
-    default_spreadsheet_id = st.secrets.get("default_settings", {}).get("spreadsheet_id", "")
-    default_sheet_name = st.secrets.get("default_settings", {}).get("sheet_name", "Sheet1")
-    
     with col1:
         st.markdown("### 📁 Google Drive Settings")
         
         folder_id_raw = st.text_input(
             "Folder ID (leave empty for root)",
-            value=default_folder_id,
+            value="1qre4IApPisgp3cHxQDzWW74olZICBcZ2",
             help="Enter the Google Drive folder ID. Find it in the folder URL after /folders/"
         )
         # Sanitize: strip whitespace and trailing slashes
@@ -406,7 +401,7 @@ def render_main_content():
         
         spreadsheet_id_raw = st.text_input(
             "Spreadsheet ID",
-            value=default_spreadsheet_id,
+            value="1XlkfvF2FiLcpZJkPycrZOH5ukZBaiUuiZbwC_TB5Vl8",
             help="Enter the Google Sheets ID. Find it in the URL between /d/ and /edit"
         )
         # Sanitize: strip whitespace and trailing slashes
@@ -414,7 +409,7 @@ def render_main_content():
         
         sheet_name = st.text_input(
             "Sheet Name",
-            value=default_sheet_name,
+            value="Sheet1",
             help="Name of the sheet/tab to write to (check the tab name at bottom of your Google Sheet)"
         )
     
