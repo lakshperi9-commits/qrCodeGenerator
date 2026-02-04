@@ -20,7 +20,10 @@ from google_auth_helper import (
     list_drive_files,
     list_folders,
     write_to_sheet,
-    append_to_sheet
+    append_to_sheet,
+    get_processed_file_ids,
+    download_file,
+    update_file
 )
 from qr_generator import (
     generate_qr_code,
@@ -28,6 +31,7 @@ from qr_generator import (
     qr_to_bytes,
     batch_generate_qr_codes
 )
+from watermark_utils import add_watermark_to_pdf
 
 # Load environment variables
 load_dotenv()
@@ -409,6 +413,35 @@ def render_main_content():
     
     st.markdown("---")
     
+    # Advanced Options
+    st.markdown("### ⚙️ Advanced Options")
+    col_opt1, col_opt2 = st.columns(2)
+    
+    with col_opt1:
+        only_new_files = st.checkbox(
+            "🆕 Only process new files",
+            value=True,
+            help="Skip files that already have QR codes generated (checks the Google Sheet)"
+        )
+    
+    with col_opt2:
+        enable_watermark = st.checkbox(
+            "💧 Watermark PDF files",
+            value=False,
+            help="Add QR code watermark to PDF files (requires Drive write access)"
+        )
+    
+    if enable_watermark:
+        watermark_position = st.selectbox(
+            "Watermark Position",
+            options=["bottom-right", "bottom-left", "top-right", "top-left"],
+            index=0
+        )
+    else:
+        watermark_position = "bottom-right"
+    
+    st.markdown("---")
+    
     # Action buttons
     col1, col2, col3 = st.columns([1, 1, 1])
     
@@ -424,17 +457,33 @@ def render_main_content():
     # Fetch files from Drive
     if fetch_btn:
         with st.spinner("Fetching files from Google Drive..."):
-            files = list_drive_files(
+            all_files = list_drive_files(
                 st.session_state.drive_service,
                 folder_id=folder_id if folder_id else None,
                 file_types=selected_mime_types
             )
+            
+            # Filter out already processed files if option is enabled
+            if only_new_files and spreadsheet_id:
+                processed_ids = get_processed_file_ids(
+                    st.session_state.sheets_service,
+                    spreadsheet_id,
+                    sheet_name
+                )
+                files = [f for f in all_files if f['id'] not in processed_ids]
+                skipped = len(all_files) - len(files)
+                
+                if skipped > 0:
+                    st.info(f"ℹ️ Skipped {skipped} already processed file(s)")
+            else:
+                files = all_files
+            
             st.session_state.files = files
             
             if files:
-                st.success(f"✅ Found {len(files)} file(s)")
+                st.success(f"✅ Found {len(files)} new file(s) to process")
             else:
-                st.warning("No files found matching the criteria")
+                st.warning("No new files found matching the criteria")
     
     # Display fetched files
     if st.session_state.files:
@@ -487,10 +536,14 @@ def render_main_content():
         with st.spinner("Generating QR codes..."):
             qr_settings = st.session_state.get('qr_settings', {})
             generated = []
+            watermarked_count = 0
             
             progress_bar = st.progress(0)
+            status_text = st.empty()
             
             for i, file in enumerate(st.session_state.files):
+                status_text.text(f"Processing: {file['name'][:40]}...")
+                
                 # Get the shareable link
                 link = file.get('webViewLink', '')
                 if not link:
@@ -508,19 +561,60 @@ def render_main_content():
                 qr_base64 = qr_to_base64(qr_img)
                 qr_bytes = qr_to_bytes(qr_img)
                 
+                # Watermark PDF files if enabled
+                watermarked = False
+                if enable_watermark and 'pdf' in file.get('mimeType', '').lower():
+                    try:
+                        status_text.text(f"Watermarking: {file['name'][:40]}...")
+                        
+                        # Download the PDF
+                        pdf_bytes = download_file(
+                            st.session_state.drive_service,
+                            file['id']
+                        )
+                        
+                        if pdf_bytes:
+                            # Add watermark with QR code
+                            watermarked_pdf = add_watermark_to_pdf(
+                                pdf_bytes,
+                                watermark_text=f"QR: {file['name'][:20]}",
+                                qr_image_bytes=qr_bytes,
+                                position=watermark_position,
+                                all_pages=False
+                            )
+                            
+                            # Update the file in Drive
+                            update_file(
+                                st.session_state.drive_service,
+                                file['id'],
+                                watermarked_pdf,
+                                'application/pdf'
+                            )
+                            
+                            watermarked = True
+                            watermarked_count += 1
+                    except Exception as e:
+                        st.warning(f"⚠️ Could not watermark {file['name']}: {str(e)}")
+                
                 generated.append({
                     'name': file['name'],
                     'link': link,
                     'qr_image': qr_img,
                     'qr_base64': qr_base64,
                     'qr_bytes': qr_bytes,
-                    'file_id': file['id']
+                    'file_id': file['id'],
+                    'watermarked': watermarked
                 })
                 
                 progress_bar.progress((i + 1) / len(st.session_state.files))
             
+            status_text.empty()
             st.session_state.generated_qr_codes = generated
-            st.success(f"✅ Generated {len(generated)} QR code(s)")
+            
+            success_msg = f"✅ Generated {len(generated)} QR code(s)"
+            if watermarked_count > 0:
+                success_msg += f" | 💧 Watermarked {watermarked_count} PDF(s)"
+            st.success(success_msg)
     
     # Display generated QR codes
     if st.session_state.generated_qr_codes:
@@ -573,8 +667,8 @@ def render_main_content():
         with st.spinner("Exporting to Google Sheets..."):
             try:
                 # Prepare data for sheets
-                # Header row
-                header = ['File Name', 'Google Drive Link', 'QR Code (Base64)', 'Generated At']
+                # Header row - includes File ID for tracking processed files
+                header = ['File Name', 'Google Drive Link', 'QR Code (Base64)', 'Generated At', 'File ID', 'Watermarked']
                 
                 # Data rows
                 rows = [header]
@@ -585,16 +679,44 @@ def render_main_content():
                         qr_data['name'],
                         qr_data['link'],
                         f"=IMAGE(\"data:image/png;base64,{qr_data['qr_base64']}\")",
-                        timestamp
+                        timestamp,
+                        qr_data['file_id'],
+                        'Yes' if qr_data.get('watermarked', False) else 'No'
                     ])
                 
-                # Write to sheet
-                result = write_to_sheet(
-                    st.session_state.sheets_service,
-                    spreadsheet_id,
-                    sheet_name,
-                    rows
-                )
+                # Check if we should append or overwrite
+                if only_new_files:
+                    # Append new records (skip header if sheet already has data)
+                    existing_data = get_processed_file_ids(
+                        st.session_state.sheets_service,
+                        spreadsheet_id,
+                        sheet_name
+                    )
+                    
+                    if existing_data:
+                        # Sheet has data, append without header
+                        result = append_to_sheet(
+                            st.session_state.sheets_service,
+                            spreadsheet_id,
+                            sheet_name,
+                            rows[1:]  # Skip header row
+                        )
+                    else:
+                        # Sheet is empty, write with header
+                        result = write_to_sheet(
+                            st.session_state.sheets_service,
+                            spreadsheet_id,
+                            sheet_name,
+                            rows
+                        )
+                else:
+                    # Overwrite entire sheet
+                    result = write_to_sheet(
+                        st.session_state.sheets_service,
+                        spreadsheet_id,
+                        sheet_name,
+                        rows
+                    )
                 
                 if result:
                     st.success(f"✅ Successfully exported {len(st.session_state.generated_qr_codes)} records to Google Sheets!")
