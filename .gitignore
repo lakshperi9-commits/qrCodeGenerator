@@ -1,0 +1,39 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+venv/
+env/
+.venv/
+.env
+
+# Service account credentials (IMPORTANT - never commit these!)
+credentials.json
+service-account.json
+*-credentials.json
+*service_account*.json
+secrets.toml
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Streamlit secrets (keep config.toml)
+.streamlit/secrets.toml
+
+# Logs
+*.log
+
+# Generated files
+*.png
+*.zip
+qr_codes/
+
